@@ -58,15 +58,68 @@ CATHETER_METRICS = ["dpdt_max", "dpdt_min", "lvedp", "PP_catheter", "MAP_cathete
 IMPELLA_METRICS = ["AIC", "TD", "PP_impella", "HR_impella", "SmartPump", "MAP_impella"]
 
 
-def _pct_change_columns(df, metric):
+REFERENCE_MODES = ("baseline", "washout")
+WASHOUT_REFERENCED_DRUGS = ("Phen", "Dobu")
+WASHOUT_NORM_SUBDIR = "washout_norm"
+
+
+def preceding_washout_rows(df, row_pos):
     """
-    Returns (pctchange_mean_list, pctchange_std_list) for one metric, using
-    each row's own p_level to select the matching per-P-level baseline mean.
+    Positional helper for washout normalization. `df` must be sorted by
+    phase_number with a default RangeIndex. Finds the CONTIGUOUS drug block
+    containing row `row_pos`, then returns the contiguous block of
+    med=="Washout" rows IMMEDIATELY before it.
+
+    Position-based on purpose: washouts are labelled differently per animal
+    (202/203/221: Washout_0 before Phen, Washout_1 before Dobu; 205:
+    Washout_1 before Phen, Washout_2 before Dobu), so matching on a label
+    would silently use the wrong washout. Raises if the drug block is not
+    directly preceded by a washout (halt, don't guess).
+    """
+    med = df.loc[row_pos, "med"]
+    start = row_pos
+    while start > 0 and df.loc[start - 1, "med"] == med:
+        start -= 1
+    end = start - 1
+    if end < 0 or df.loc[end, "med"] != "Washout":
+        raise ValueError(
+            f"{med} block starting at row {start} is not immediately preceded by a Washout block "
+            f"(preceding med: {df.loc[end, 'med'] if end >= 0 else None!r}); cannot washout-normalize."
+        )
+    begin = end
+    while begin > 0 and df.loc[begin - 1, "med"] == "Washout":
+        begin -= 1
+    return df.loc[begin:end]
+
+
+def _reference_mean(df, metric, row_pos, reference):
+    """
+    Reference mean for one row. reference="baseline": per-P-level baseline
+    (original method, unchanged). reference="washout": Phen/Dobu rows use the
+    mean of the immediately preceding washout block at the SAME P-level;
+    every other row (Baseline, Nitro, Washout, Esmo) keeps its per-P-level
+    baseline reference.
+    """
+    row = df.loc[row_pos]
+    if reference == "washout" and row["med"] in WASHOUT_REFERENCED_DRUGS:
+        wo = preceding_washout_rows(df, row_pos)
+        wo = wo[wo["p_level"] == row["p_level"]]
+        if wo.empty:
+            raise ValueError(f"No {row['p_level']} washout row before {row['med']} (phase {row['phase_number']}).")
+        return wo[f"{metric}_mean"].mean()
+    return _get_baseline_mean(df, metric, p_level=row["p_level"])
+
+
+def _pct_change_columns(df, metric, reference="baseline"):
+    """
+    Returns (pctchange_mean_list, pctchange_std_list) for one metric. Each
+    row's reference mean comes from _reference_mean (per-P-level baseline,
+    or preceding-washout for Phen/Dobu when reference="washout").
     """
     pct_means = []
     pct_stds = []
-    for _, row in df.iterrows():
-        baseline_mean = _get_baseline_mean(df, metric, p_level=row["p_level"])
+    for pos, row in df.iterrows():
+        baseline_mean = _reference_mean(df, metric, pos, reference)
         value = row[f"{metric}_mean"]
         std = row[f"{metric}_std"]
         pct_means.append((value - baseline_mean) / baseline_mean * 100)
@@ -74,35 +127,50 @@ def _pct_change_columns(df, metric):
     return pct_means, pct_stds
 
 
-def build_percdiff_df(summary_path, metrics):
+def build_percdiff_df(summary_path, metrics, reference="baseline"):
     """
     Loads a summary pickle and returns a new DataFrame: all metadata columns
     (phase_number, med, dose, p_level) carried through unchanged, plus
     {metric}_pctchange_mean / {metric}_pctchange_std for each metric.
     """
-    df = pd.read_pickle(summary_path)
+    if reference not in REFERENCE_MODES:
+        raise ValueError(f"reference must be one of {REFERENCE_MODES}, got {reference!r}")
+    df = pd.read_pickle(summary_path).sort_values("phase_number").reset_index(drop=True)
     result = df[["phase_number", "med", "dose", "p_level"]].copy()
     for metric in metrics:
-        pct_means, pct_stds = _pct_change_columns(df, metric)
+        pct_means, pct_stds = _pct_change_columns(df, metric, reference)
         result[f"{metric}_pctchange_mean"] = pct_means
         result[f"{metric}_pctchange_std"] = pct_stds
     return result
 
 
-def generate_all_percent_change_files(repo_root):
+def generate_all_percent_change_files(repo_root, reference="baseline"):
     """
     Generates percent-change summary files for all 4 normal-cohort animals,
     both catheter-derived and Impella-derived.
+
+    reference="baseline" (default): original behavior, files saved next to
+    the summary pickles (unchanged).
+    reference="washout": Phen/Dobu normalized to their preceding washout;
+    files saved in a SEPARATE subfolder summary_data/washout_norm/ so the
+    baseline-normalized files are never touched.
     """
     repo_root = Path(repo_root)
     catheter_dir = repo_root / "data" / "processed" / "catheter_derived" / "summary_data"
     impella_dir = repo_root / "data" / "processed" / "impella_derived" / "summary_data"
 
+    out_catheter_dir, out_impella_dir = catheter_dir, impella_dir
+    if reference == "washout":
+        out_catheter_dir = catheter_dir / WASHOUT_NORM_SUBDIR
+        out_impella_dir = impella_dir / WASHOUT_NORM_SUBDIR
+        out_catheter_dir.mkdir(parents=True, exist_ok=True)
+        out_impella_dir.mkdir(parents=True, exist_ok=True)
+
     for animal_id in NORMAL_COHORT_IDS:
         catheter_summary = catheter_dir / f"{animal_id}_catheter_summary.pkl"
         if catheter_summary.exists():
-            percdiff_df = build_percdiff_df(catheter_summary, CATHETER_METRICS)
-            out_path = catheter_dir / f"{animal_id}_catheter_percdiff.pkl"
+            percdiff_df = build_percdiff_df(catheter_summary, CATHETER_METRICS, reference)
+            out_path = out_catheter_dir / f"{animal_id}_catheter_percdiff.pkl"
             percdiff_df.to_pickle(out_path)
             print(f"  [OK] {out_path.name} saved ({len(percdiff_df)} phases).")
         else:
@@ -110,8 +178,8 @@ def generate_all_percent_change_files(repo_root):
 
         impella_summary = impella_dir / f"{animal_id}_phase_summary.pkl"
         if impella_summary.exists():
-            percdiff_df = build_percdiff_df(impella_summary, IMPELLA_METRICS)
-            out_path = impella_dir / f"{animal_id}_phase_summary_percdiff.pkl"
+            percdiff_df = build_percdiff_df(impella_summary, IMPELLA_METRICS, reference)
+            out_path = out_impella_dir / f"{animal_id}_phase_summary_percdiff.pkl"
             percdiff_df.to_pickle(out_path)
             print(f"  [OK] {out_path.name} saved ({len(percdiff_df)} phases).")
         else:

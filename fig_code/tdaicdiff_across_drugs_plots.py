@@ -49,7 +49,7 @@ import matplotlib.pyplot as plt
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import phase_color, add_dose_gradient_legend
+from fig_style import phase_color, add_dose_gradient_legend, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IMPELLA_DIR = REPO_ROOT / "data" / "processed" / "impella_derived" / "summary_data"
@@ -60,7 +60,7 @@ GROUP_LABELS = ["Baseline", "Nitroprusside", "Washout", "Phenylephrine", "Washou
 
 
 def _load_and_tag(animal_id):
-    path = IMPELLA_DIR / f"{animal_id}_phase_summary_percdiff.pkl"
+    path = percdiff_dir(IMPELLA_DIR) / f"{animal_id}_phase_summary_percdiff.pkl"
     if not path.exists():
         print(f"  WARNING: {path.name} not found, skipping.")
         return None
@@ -151,7 +151,7 @@ def make_tdaicdiff_across_drugs_figure(save=False, output_dir=None):
     legend_ax = fig.add_axes([0.77, 0.87, 0.16, 0.09])
     add_dose_gradient_legend(fig, ax=legend_ax)
     if save:
-        output_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "tdaicdiff_across_drugs"
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "tdaicdiff_across_drugs"
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / "tdaicdiff_across_drugs.png"
         fig.savefig(out_path, dpi=150, bbox_inches="tight")

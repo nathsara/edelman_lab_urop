@@ -13,6 +13,9 @@ drug_dose_normalization.py), not just two fixed light/dark shades.
 Font: >=14pt everywhere, per notes guideline 1.
 """
 
+import os
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 import numpy as np
@@ -143,3 +146,36 @@ def add_dose_gradient_legend(fig, ax=None, loc="lower left", label_fontsize=11, 
     ax.set_title("Normalized Drug Dosage", fontsize=title_fontsize)
     ax.axis("off")
     return ax
+
+# ── Normalization mode (baseline vs washout) ─────────────────────────────────
+# Selected by the NORM_MODE environment variable ("baseline" default, or
+# "washout"), set by run_pipeline.py --norm. In washout mode, Phen/Dobu are
+# normalized to their immediately preceding washout (see
+# shared/percent_change_processing.py). Every washout-mode output goes to a
+# SEPARATE location so baseline-normalized data/figures are never overwritten:
+#   percent-change pickles: summary_data/washout_norm/
+#   figures:                figures_washout_norm/
+#   CT trajectory data:     data/processed/ct_drug_effect_washout_norm/
+NORM_MODE = os.environ.get("NORM_MODE", "baseline")
+if NORM_MODE not in ("baseline", "washout"):
+    raise ValueError(f"NORM_MODE must be 'baseline' or 'washout', got {NORM_MODE!r}")
+WASHOUT = NORM_MODE == "washout"
+
+
+def percdiff_dir(summary_dir):
+    """Directory holding *_percdiff.pkl files for the active normalization mode."""
+    summary_dir = Path(summary_dir)
+    return summary_dir / "washout_norm" if WASHOUT else summary_dir
+
+
+def figures_root(repo_root):
+    return Path(repo_root) / ("figures_washout_norm" if WASHOUT else "figures")
+
+
+def ct_data_dir(repo_root):
+    return Path(repo_root) / "data" / "processed" / ("ct_drug_effect_washout_norm" if WASHOUT else "ct_drug_effect")
+
+
+# Text for axis labels / titles.
+PCT_REF_PHRASE = "from baseline (Phen/Dobu: from preceding washout)" if WASHOUT else "from baseline"
+PCT_REF_SHORT = "% change from baseline / washout" if WASHOUT else "% change from baseline"

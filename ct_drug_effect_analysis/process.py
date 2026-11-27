@@ -48,6 +48,7 @@ from pathlib import Path
 import pandas as pd
 
 from shared.catheter_data_processing import process_phase, process_phase_hemodynamics
+from shared.percent_change_processing import preceding_washout_rows
 
 COARSE_DRUGS = ("Nitro", "Phen", "Dobu")
 
@@ -151,3 +152,65 @@ def process_all_coarse_phases(repo_root, animal_ids=("202", "203", "205", "221")
                 catheter_summary_dir=catheter_summary_dir,
                 output_dir=output_root / animal_id,
             )
+
+# ── Washout-normalized variant ───────────────────────────────────────────────
+WASHOUT_REFERENCED_COARSE_DRUGS = ("Phen", "Dobu")
+
+
+def get_reference_means(catheter_summary_path, drug, reference="baseline"):
+    """
+    {metric: reference_mean} for one drug state.
+
+    reference="baseline", or drug=="Nitro" (no earlier washout exists):
+    identical to get_baseline_means() (Baseline_0_P6 row).
+    reference="washout", drug in (Phen, Dobu): mean of the P6 row(s) of the
+    washout block IMMEDIATELY preceding that drug's block (position-based;
+    washout labels differ across animals). P6, not P3, to match the P6
+    baseline used for the original trajectories (per-beat data has no
+    P-level of its own).
+    """
+    if reference == "baseline" or drug not in WASHOUT_REFERENCED_COARSE_DRUGS:
+        return get_baseline_means(catheter_summary_path)
+    summary_df = pd.read_pickle(catheter_summary_path).sort_values("phase_number").reset_index(drop=True)
+    first_pos = summary_df.index[summary_df["med"] == drug][0]
+    wo = preceding_washout_rows(summary_df, first_pos)
+    wo = wo[wo["p_level"] == "P6"]
+    if wo.empty:
+        raise ValueError(f"No P6 washout row before {drug} in {catheter_summary_path}")
+    return {metric: wo[spec["summary_mean_col"]].mean() for metric, spec in METRIC_SPECS.items()}
+
+
+def process_coarse_phase_washout_norm(animal_id, drug, per_beat_dir, catheter_summary_dir, output_dir):
+    """
+    Recomputes percent-change + window=240 rolling average for one animal x
+    drug using the washout reference, reading the EXISTING per-beat pickles
+    ({label}_{metric}.pkl in per_beat_dir, written by process_coarse_phase)
+    -- no raw-signal reprocessing. Writes ONLY into output_dir (a separate
+    folder), never into per_beat_dir.
+    """
+    label = f"{animal_id}_{drug}"
+    per_beat_dir, output_dir = Path(per_beat_dir), Path(output_dir)
+    if per_beat_dir.resolve() == output_dir.resolve():
+        raise ValueError("output_dir must differ from per_beat_dir (never overwrite baseline-normalized data).")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    ref_means = get_reference_means(Path(catheter_summary_dir) / f"{animal_id}_catheter_summary.pkl", drug, "washout")
+
+    for metric, spec in METRIC_SPECS.items():
+        per_beat_df = pd.read_pickle(per_beat_dir / f"{label}_{spec['per_beat_suffix']}.pkl")
+        ref = ref_means[metric]
+        percdiff = [((v - ref) / ref) * 100 for v in per_beat_df[spec["value_col"]]]
+        percdiff_df = pd.DataFrame({"time": per_beat_df["time"].values, f"{metric}_percdiff": percdiff})
+        percdiff_df.to_pickle(output_dir / f"{label}_{metric}_percdiff.pkl")
+        percdiff_df["SMA"] = percdiff_df[f"{metric}_percdiff"].rolling(window=SMA_WINDOW, min_periods=1).mean()
+        percdiff_df[["time", "SMA"]].to_pickle(output_dir / f"{label}_{metric}_MA.pkl")
+        print(f"[{label}] {metric}: ref mean {ref:.4g} -> washout-normalized percdiff + MA saved")
+
+
+def process_all_coarse_phases_washout_norm(repo_root, animal_ids=("202", "203", "205", "221"), drugs=COARSE_DRUGS):
+    repo_root = Path(repo_root)
+    src_root = repo_root / "data" / "processed" / "ct_drug_effect"
+    out_root = repo_root / "data" / "processed" / "ct_drug_effect_washout_norm"
+    summary_dir = repo_root / "data" / "processed" / "catheter_derived" / "summary_data"
+    for animal_id in animal_ids:
+        for drug in drugs:
+            process_coarse_phase_washout_norm(animal_id, drug, src_root / animal_id, summary_dir, out_root / animal_id)

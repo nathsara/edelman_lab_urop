@@ -32,7 +32,7 @@ import matplotlib.pyplot as plt
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import DRUG_BASE_COLOR, BASELINE_COLOR
+from fig_style import DRUG_BASE_COLOR, BASELINE_COLOR, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IMPELLA_DIR = REPO_ROOT / "data" / "processed" / "impella_derived" / "summary_data"
@@ -46,7 +46,7 @@ CATEGORY_COLOR = {**DRUG_BASE_COLOR, "Baseline": BASELINE_COLOR, "Washout": "gra
 def load_bland_altman_data():
     rows = []
     for animal_id in ANIMAL_IDS:
-        path = IMPELLA_DIR / f"{animal_id}_phase_summary_percdiff.pkl"
+        path = percdiff_dir(IMPELLA_DIR) / f"{animal_id}_phase_summary_percdiff.pkl"
         if not path.exists():
             print(f"  WARNING: {path.name} not found, skipping.")
             continue
@@ -86,13 +86,13 @@ def make_bland_altman_figure(save=False, output_dir=None):
     ax.text(label_x, lower, f"-1.96 SD: {lower:.2f}", va="top", ha="right", fontsize=11)
 
     ax.set_xlabel("Mean of Percent Change from Baseline ((AIC+TD)/2) (%)")
-    ax.set_ylabel("Difference (TD-AIC) of Percent Change from Baseline (%)")
-    ax.set_title("Bland-Altman: TD vs. AIC Percent Change from Baseline")
+    ax.set_ylabel(f"Difference (TD-AIC) of Percent Change {PCT_REF_PHRASE} (%)")
+    ax.set_title(f"Bland-Altman: TD vs. AIC Percent Change {PCT_REF_PHRASE}")
     ax.legend(loc="upper left")
     plt.tight_layout()
 
     if save:
-        output_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "bland_altman"
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "bland_altman"
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / "bland_altman_percdiff.png"
         fig.savefig(out_path, dpi=150)

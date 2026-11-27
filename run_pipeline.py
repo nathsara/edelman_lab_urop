@@ -34,6 +34,7 @@ from shared.percent_change_processing import generate_all_percent_change_files
 from ct_drug_effect_analysis.process import process_coarse_phase
 import pandas as pd
 import importlib.util
+import os
 
 # Non-interactive backend -- figures are saved directly (savefig), never
 # displayed, when generated from the pipeline. Must be set before any
@@ -296,6 +297,8 @@ def _generate_all_figures(repo_root):
     print("  -> Continuous-time drug effect trajectories...")
     m = _load_fig_code_module("ct_drug_effect_plots.py")
     m.make_ct_drug_effect_figure(save=True)
+    print("  -> Continuous-time drug effect trajectories (time rescaled 0-1)...")
+    m.make_ct_drug_effect_rescaled_figure(save=True)
 
     print("  -> TD-AIC difference across drugs...")
     m = _load_fig_code_module("tdaicdiff_across_drugs_plots.py")
@@ -395,6 +398,36 @@ def _generate_ct_drug_effect_data(repo_root, force=False):
                 catheter_summary_dir=catheter_summary_dir,
                 output_dir=output_dir,
             )
+
+
+def main_washout_norm(repo_root):
+    """
+    Washout-normalized run (--norm washout). Phen and Dobu are normalized to
+    their immediately preceding washout (everything else keeps its baseline
+    reference). Reads the EXISTING summary pickles / per-beat CT pickles and
+    writes ONLY to separate locations:
+      data/processed/{impella,catheter}_derived/summary_data/washout_norm/
+      data/processed/ct_drug_effect_washout_norm/
+      figures_washout_norm/
+    Nothing from the baseline-normalized run is regenerated or overwritten;
+    significance tests are not re-run (they are normalization-independent).
+    """
+    from ct_drug_effect_analysis.process import process_all_coarse_phases_washout_norm
+
+    print("=" * 60)
+    print("WASHOUT-NORMALIZED RUN (existing baseline-normalized outputs untouched)")
+    print("=" * 60)
+    generate_all_percent_change_files(repo_root=repo_root, reference="washout")
+
+    ct_src = repo_root / "data" / "processed" / "ct_drug_effect"
+    if ct_src.exists():
+        process_all_coarse_phases_washout_norm(repo_root=repo_root)
+    else:
+        print("[WARN] data/processed/ct_drug_effect/ not found -- skipping washout CT trajectory data; "
+              "run the baseline pipeline first (stages 0e/0f) to generate the per-beat files it reads.")
+
+    _generate_all_figures(repo_root=repo_root)
+    print("\nWashout-normalized run complete -> figures_washout_norm/")
 
 
 def main(repo_root, figures_dir, force_catheter=False):
@@ -522,9 +555,25 @@ if __name__ == "__main__":
              "output already exists (this stage is expensive, ~17.5 min across "
              "all 4 animals for the raw/phase step alone).",
     )
+    parser.add_argument(
+        "--norm",
+        choices=["baseline", "washout"],
+        default="baseline",
+        help="Normalization reference for Phen/Dobu percent changes. 'baseline' (default) "
+             "= the original, full pipeline. 'washout' = normalize Phen/Dobu to their "
+             "preceding washout, using already-generated data, writing to separate "
+             "folders (figures_washout_norm/, summary_data/washout_norm/, "
+             "ct_drug_effect_washout_norm/) without touching the baseline outputs.",
+    )
     args = parser.parse_args()
 
+    # Must be set BEFORE any fig_code module is imported (they read it at import time).
+    os.environ["NORM_MODE"] = args.norm
+
     repo_root = Path(__file__).resolve().parent
+    if args.norm == "washout":
+        main_washout_norm(repo_root=repo_root)
+        raise SystemExit(0)
     figures_dir = args.figures_dir or repo_root / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
 

@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import phase_color, add_dose_gradient_legend, merge_p3_p6
+from fig_style import phase_color, add_dose_gradient_legend, merge_p3_p6, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CATHETER_DIR = REPO_ROOT / "data" / "processed" / "catheter_derived" / "summary_data"
@@ -131,7 +131,7 @@ def make_metric_vs_drugs_averaged_figure(metric_prefix, ylabel, save=False, outp
     add_dose_gradient_legend(fig, ax=legend_ax)
 
     if save:
-        output_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "metrics_vs_drugs_p_averaged"
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "metrics_vs_drugs_p_averaged"
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / f"{metric_prefix}.png"
         fig.savefig(out_path, dpi=150, bbox_inches="tight")

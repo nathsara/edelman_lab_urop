@@ -37,15 +37,17 @@ Code location: fig-code/ct-drug-effect-plots.py (this file)
 from pathlib import Path
 from datetime import datetime
 
+import numpy as np
+
 import pandas as pd
 import matplotlib.pyplot as plt
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import DRUG_BASE_COLOR
+from fig_style import DRUG_BASE_COLOR, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CT_DRUG_EFFECT_DIR = REPO_ROOT / "data" / "processed" / "ct_drug_effect"
+CT_DRUG_EFFECT_DIR = ct_data_dir(REPO_ROOT)
 
 ANIMAL_IDS = ["202", "203", "205", "221"]
 DRUGS = ["Nitro", "Phen", "Dobu"]
@@ -120,6 +122,66 @@ def _cross_animal_average(animal_id_list, drug, metric):
     return x_full, y_avg
 
 
+def _normalized_time(ma_df):
+    """Per-animal time rescaled to 0-1 over that animal's own drug window
+    (first to last detected beat in the MA series)."""
+    mins = np.array(_elapsed_minutes(ma_df))
+    span = mins[-1] - mins[0]
+    return (mins - mins[0]) / span if span > 0 else mins * 0.0
+
+
+def make_ct_drug_effect_rescaled_figure(save=False, output_dir=None, n_grid=300):
+    """
+    Same 2x3 layout as make_ct_drug_effect_figure, but each animal's time
+    axis is rescaled to 0-1 over its own drug window (x = proportion of drug
+    duration). Thin lines = each animal's own rolling-average trajectory
+    (inter-animal variability stays visible); bold line = mean across the
+    animals on a common 0-1 grid (linear interpolation, so all animals
+    contribute at every x -- no shrinking pool).
+    """
+    grid = np.linspace(0, 1, n_grid)
+    fig, axes = plt.subplots(2, 3, figsize=(22, 13))
+    fig.suptitle(
+        "Continuous-Time Drug Effect on Catheter-Derived Hemodynamic Metrics\n"
+        "(time rescaled to proportion of drug duration; thin = individual animals, bold = mean)",
+        fontsize=17,
+    )
+    for metric, ylabel, (row, col) in METRICS:
+        ax = axes[row][col]
+        for drug in DRUGS:
+            curves = []
+            for animal_id in ANIMAL_IDS:
+                path = CT_DRUG_EFFECT_DIR / animal_id / f"{animal_id}_{drug}_{metric}_MA.pkl"
+                if not path.exists():
+                    print(f"  WARNING: {path.name} not found, skipping {animal_id} for {drug}/{metric}.")
+                    continue
+                ma_df = pd.read_pickle(path)
+                x, y = _normalized_time(ma_df), ma_df["SMA"].to_numpy(dtype=float)
+                ax.plot(x, y, color=DRUG_BASE_COLOR[drug], linewidth=0.8, alpha=0.35)
+                curves.append(np.interp(grid, x, y))
+            if curves:
+                ax.plot(grid, np.mean(curves, axis=0), color=DRUG_BASE_COLOR[drug], label=drug, linewidth=2.5)
+        ax.set_title(ylabel.split(" [")[0], fontsize=14, fontweight="bold", pad=10)
+        ax.set_xlabel("proportion of drug duration")
+        ax.set_ylabel(ylabel)
+        ax.set_xlim(0, 1)
+        ax.margins(x=0)
+
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, bbox_to_anchor=(0.5, -0.02), fontsize=13)
+    fig.subplots_adjust(top=0.85, bottom=0.13, hspace=0.55, wspace=0.4, left=0.06, right=0.98)
+
+    if save:
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "ct_drug_effect"
+        output_dir.mkdir(parents=True, exist_ok=True)
+        out_path = output_dir / "ct_drug_effect_trajectories_rescaled.png"
+        fig.savefig(out_path, dpi=150, bbox_inches="tight")
+        print(f"Saved: {out_path}")
+    else:
+        plt.show()
+    return fig
+
+
 def make_ct_drug_effect_figure(save=False, output_dir=None):
     fig, axes = plt.subplots(2, 3, figsize=(22, 13))
     fig.suptitle(
@@ -161,7 +223,7 @@ def make_ct_drug_effect_figure(save=False, output_dir=None):
     fig.subplots_adjust(top=0.85, bottom=0.13, hspace=0.55, wspace=0.4, left=0.06, right=0.98)
 
     if save:
-        output_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "ct_drug_effect"
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "ct_drug_effect"
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / "ct_drug_effect_trajectories.png"
         fig.savefig(out_path, dpi=150, bbox_inches="tight")

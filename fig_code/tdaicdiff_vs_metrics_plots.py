@@ -34,7 +34,7 @@ from scipy.stats import linregress
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import DRUG_BASE_COLOR, dose_gradient_color, add_dose_gradient_legend
+from fig_style import DRUG_BASE_COLOR, dose_gradient_color, add_dose_gradient_legend, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CATHETER_DIR = REPO_ROOT / "data" / "processed" / "catheter_derived" / "summary_data"
@@ -55,7 +55,7 @@ METRICS = [
 
 def load_joined_data(animal_id):
     catheter_path = CATHETER_DIR / f"{animal_id}_catheter_summary.pkl"
-    impella_path = IMPELLA_DIR / f"{animal_id}_phase_summary_percdiff.pkl"
+    impella_path = percdiff_dir(IMPELLA_DIR) / f"{animal_id}_phase_summary_percdiff.pkl"
     if not catheter_path.exists() or not impella_path.exists():
         print(f"  WARNING: missing data for {animal_id}, skipping.")
         return None
@@ -95,7 +95,7 @@ def _plot_metric_axis(ax, data, metric_prefix, xlabel, point_size=35, eq_fontsiz
                 bbox=dict(facecolor="white", edgecolor="lightgray", alpha=0.85, boxstyle="round"))
 
     ax.set_xlabel(xlabel, fontsize=label_fontsize)
-    ax.set_ylabel("Diff (TD-AIC) (% change from baseline)", fontsize=label_fontsize)
+    ax.set_ylabel(f"Diff (TD-AIC) ({PCT_REF_SHORT})", fontsize=label_fontsize)
     if label_fontsize is not None:
         ax.tick_params(labelsize=label_fontsize - 1)
 
@@ -127,7 +127,7 @@ def make_single_metric_figures(save=False, output_dir=None):
         figs[metric_prefix] = fig
 
         if save:
-            out_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "tdaicdiff_vs_metrics"
+            out_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "tdaicdiff_vs_metrics"
             out_dir.mkdir(parents=True, exist_ok=True)
             out_path = out_dir / f"{metric_prefix}.png"
             fig.savefig(out_path, dpi=150, bbox_inches="tight")
@@ -152,7 +152,7 @@ def make_combined_figure(save=False, output_dir=None):
     add_dose_gradient_legend(fig, ax=legend_ax, label_fontsize=9, tick_fontsize=8, title_fontsize=9)
 
     if save:
-        out_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "tdaicdiff_vs_metrics"
+        out_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "tdaicdiff_vs_metrics"
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = out_dir / "all_metrics.png"
         fig.savefig(out_path, dpi=150, bbox_inches="tight")

@@ -35,7 +35,7 @@ import matplotlib.pyplot as plt
 
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fig_style import BASELINE_COLOR
+from fig_style import BASELINE_COLOR, figures_root, percdiff_dir, PCT_REF_PHRASE, PCT_REF_SHORT, ct_data_dir
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 IMPELLA_DIR = REPO_ROOT / "data" / "processed" / "impella_derived" / "summary_data"
@@ -101,7 +101,7 @@ def make_baseline_analysis_figure(save=False, output_dir=None):
     fig.subplots_adjust(top=0.85, hspace=0.35, wspace=0.3)
 
     if save:
-        output_dir = Path(output_dir) if output_dir else REPO_ROOT / "figures" / "baseline_analysis"
+        output_dir = Path(output_dir) if output_dir else figures_root(REPO_ROOT) / "baseline_analysis"
         output_dir.mkdir(parents=True, exist_ok=True)
         out_path = output_dir / "baseline_analysis.png"
         fig.savefig(out_path, dpi=150)
